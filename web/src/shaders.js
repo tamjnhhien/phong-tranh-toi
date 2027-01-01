@@ -36,8 +36,12 @@ void main() {
 export const LIGHT_FS = `#version 300 es
 precision highp float;
 
-uniform sampler2D tranh;   // RenderTarget lượt 1 (tọa độ màn hình)
+uniform sampler2D tranh;   // RenderTarget lượt 1, đổi từ tọa độ ảnh bằng uvRT()
 uniform sampler2D nho;     // Vệt nhớ chỗ đã soi (tọa độ ảnh 0..1)
+uniform vec2 goc;          // Điểm ảnh ở góc trên trái của RenderTarget
+uniform vec2 rong;         // Vùng ảnh nằm trong RenderTarget (điểm ảnh)
+uniform vec2 dung;         // Phần RenderTarget được dùng (điểm)
+uniform vec2 rt;           // Kích thước thật của RenderTarget (điểm)
 uniform vec2 khung;        // Kích thước khung tường (điểm CSS)
 uniform vec2 anh;          // Kích thước bức tranh sau cắt (điểm ảnh)
 uniform vec2 tam;          // Điểm ảnh ở tâm khung nhìn
@@ -77,6 +81,12 @@ vec3 tl(vec3 c) {
   return pow(c, vec3(2.2));
 }
 
+// Tọa độ ảnh -> UV của RenderTarget (trục Y hướng lên).
+vec2 uvRT(vec2 q) {
+  vec2 p = (q - goc) / rong;
+  return vec2(p.x, 1.0 - p.y) * dung / rt;
+}
+
 // Đọc độ sáng từ RenderTarget lượt 1 và kẹp trong phạm vi bức tranh để mép khung không bị lóa giả.
 float cao(vec2 su, vec2 uvLo, vec2 uvHi) {
   return dot(texture(tranh, clamp(su, uvLo, uvHi)).rgb, vec3(0.3, 0.59, 0.11));
@@ -84,9 +94,10 @@ float cao(vec2 su, vec2 uvLo, vec2 uvHi) {
 
 void main() {
   vec2 res = khung * dpr;
-  vec2 su = gl_FragCoord.xy / res;                                   // UV trên RenderTarget
   vec2 m = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y) / dpr;       // Tọa độ màn (CSS)
   vec2 q = tam + (m - khung * 0.5) / ti;                             // Tọa độ ảnh
+
+  vec2 su = uvRT(q);                                                 // UV trên RenderTarget
 
   vec2 dl = (m - den) / bk;
   float d = length(dl);
@@ -110,12 +121,9 @@ void main() {
 
   if (ngoai < 0.0) {
     // Tính vùng UV của bức tranh trên RenderTarget để lấy vi phân bề mặt mượt qua ranh giới các ô.
-    vec2 invRes = 1.0 / res;
-    vec2 mTL = khung * 0.5 + (vec2(0.0) - tam) * ti;
-    vec2 mBR = khung * 0.5 + (anh - tam) * ti;
-    vec2 uvLo = vec2(mTL.x / khung.x, 1.0 - mBR.y / khung.y) + invRes * 0.5;
-    vec2 uvHi = vec2(mBR.x / khung.x, 1.0 - mTL.y / khung.y) - invRes * 0.5;
-    vec2 stepUv = max(1.0, ti * dpr) * invRes;
+    vec2 stepUv = 1.0 / rt;
+    vec2 uvLo = uvRT(vec2(0.0, anh.y)) + stepUv * 0.5;
+    vec2 uvHi = uvRT(vec2(anh.x, 0.0)) - stepUv * 0.5;
 
     alb = tl(texture(tranh, clamp(su, uvLo, uvHi)).rgb);
     // Trục Y của RenderTarget hướng lên trên, ngược với trục Y của ảnh, nên đổi dấu khi lấy đạo hàm theo Y.

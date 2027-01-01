@@ -4,6 +4,9 @@
 import { Renderer, Geometry, Program, Mesh, RenderTarget, Texture, Triangle } from "ogl";
 import { TILE_VS, TILE_FS, LIGHT_VS, LIGHT_FS } from "./shaders.js";
 
+// RenderTarget rộng hơn màn hình vài điểm, đủ chỗ cho viền lấy mẫu khi ghép ô ở cỡ 1:1.
+const RT_PAD = 4;
+
 export class WebGLStage {
   constructor({ container, trailCanvas, imageSize, tileManager, onContextChange }) {
     this.container = container;
@@ -78,8 +81,8 @@ export class WebGLStage {
     this.tileMesh = new Mesh(gl, { geometry: quadGeom, program: this.tileProgram });
 
     this.renderTarget = new RenderTarget(gl, {
-      width: Math.max(1, this.width * this.dpr),
-      height: Math.max(1, this.height * this.dpr),
+      width: Math.max(1, Math.round(this.width * this.dpr)) + RT_PAD,
+      height: Math.max(1, Math.round(this.height * this.dpr)) + RT_PAD,
       depth: false,
       stencil: false,
       minFilter: gl.LINEAR,
@@ -106,6 +109,10 @@ export class WebGLStage {
       uniforms: {
         tranh: { value: this.renderTarget.texture },
         nho: { value: this.trailTexture },
+        goc: { value: new Float32Array([0, 0]) },
+        rong: { value: new Float32Array([1, 1]) },
+        dung: { value: new Float32Array([1, 1]) },
+        rt: { value: new Float32Array([1, 1]) },
         khung: { value: new Float32Array([1, 1]) },
         anh: { value: new Float32Array([this.imageSize.w, this.imageSize.h]) },
         tam: { value: new Float32Array([this.imageSize.w / 2, this.imageSize.h / 2]) },
@@ -154,7 +161,7 @@ export class WebGLStage {
     this.renderer.setSize(this.width, this.height);
     const pw = Math.max(1, Math.round(this.width * dpr));
     const ph = Math.max(1, Math.round(this.height * dpr));
-    this.renderTarget.setSize(pw, ph);
+    this.renderTarget.setSize(pw + RT_PAD, ph + RT_PAD);
   }
 
   render({ view, lamp, radius, raking, rakingDir, roomLight, brightness }) {
@@ -167,19 +174,28 @@ export class WebGLStage {
     gl.clearColor(0.078, 0.067, 0.059, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
+    // Phóng quá cỡ điểm ảnh gốc mà kéo giãn từng ô thì mép ô không hòa được với ô kề, lộ đường nối.
+    // Vì vậy lúc đó ghép ô ở đúng cỡ 1:1, rồi lượt 2 mới phóng cả tấm đã liền. Chưa phóng quá thì ghép ở cỡ màn hình.
+    const perPixel = view.scale * this.dpr; // điểm vật lý cho một điểm ảnh
+    const native = perPixel > 1;
+    const halfW = view.w / 2 / view.scale;
+    const halfH = view.h / 2 / view.scale;
+    const ox = native ? Math.floor(view.x - halfW) - 1 : view.x - halfW;
+    const oy = native ? Math.floor(view.y - halfH) - 1 : view.y - halfH;
+    const spanW = native ? Math.ceil(halfW * 2) + 3 : halfW * 2;
+    const spanH = native ? Math.ceil(halfH * 2) + 3 : halfH * 2;
+    const usedW = native ? spanW : this.renderTarget.width - RT_PAD;
+    const usedH = native ? spanH : this.renderTarget.height - RT_PAD;
+    this.renderer.setViewport(usedW, usedH);
+
     const tiles = this.tileManager.getDrawableTiles();
     const uRect = this.tileProgram.uniforms.uRect.value;
     for (const entry of tiles) {
       const r = this.tileManager.tileRect(entry.tile);
-      const sx0 = (r.x0 - view.x) * view.scale + view.w * 0.5;
-      const sx1 = (r.x1 - view.x) * view.scale + view.w * 0.5;
-      const sy0 = (r.y0 - view.y) * view.scale + view.h * 0.5;
-      const sy1 = (r.y1 - view.y) * view.scale + view.h * 0.5;
-
-      uRect[0] = (sx0 / view.w) * 2.0 - 1.0;
-      uRect[1] = 1.0 - (sy0 / view.h) * 2.0;
-      uRect[2] = (sx1 / view.w) * 2.0 - 1.0;
-      uRect[3] = 1.0 - (sy1 / view.h) * 2.0;
+      uRect[0] = ((r.x0 - ox) / spanW) * 2.0 - 1.0;
+      uRect[1] = 1.0 - ((r.y0 - oy) / spanH) * 2.0;
+      uRect[2] = ((r.x1 - ox) / spanW) * 2.0 - 1.0;
+      uRect[3] = 1.0 - ((r.y1 - oy) / spanH) * 2.0;
 
       this.tileProgram.uniforms.uTile.value = entry.texture;
       this.tileMesh.draw();
@@ -192,6 +208,14 @@ export class WebGLStage {
     this.trailTexture.needsUpdate = true;
     const u = this.lightProgram.uniforms;
     u.tranh.value = this.renderTarget.texture;
+    u.goc.value[0] = ox;
+    u.goc.value[1] = oy;
+    u.rong.value[0] = spanW;
+    u.rong.value[1] = spanH;
+    u.dung.value[0] = usedW;
+    u.dung.value[1] = usedH;
+    u.rt.value[0] = this.renderTarget.width;
+    u.rt.value[1] = this.renderTarget.height;
     u.khung.value[0] = view.w;
     u.khung.value[1] = view.h;
     u.tam.value[0] = view.x;

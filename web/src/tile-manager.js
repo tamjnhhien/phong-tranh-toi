@@ -18,7 +18,9 @@ export class TileManager {
       }
     }
     this.baseUrls = new Set(this.base.map((t) => t.url));
-    this.budget = (isTouch ? 32 : 64) * 1024 * 1024;
+    // Trọn mức nét nhất nặng 40 MB. Máy tính bảng có thể thấy gần hết mức đó cùng lúc, nên 32 MB là thiếu: góc tranh bị mờ.
+    const tablet = Math.min(window.innerWidth, window.innerHeight) >= 700;
+    this.budget = (isTouch ? (tablet ? 48 : 32) : 64) * 1024 * 1024;
     this.onTileReady = onTileReady;
     this.onBaseReady = onBaseReady;
 
@@ -134,10 +136,17 @@ export class TileManager {
     this.#pumpQueue();
   }
 
-  /** Danh sách các ô đã có texture trên GPU, xếp từ thô tới nét để vẽ chồng không lộ nền đen. */
+  /**
+   * Các ô đã có trên GPU theo thứ tự vẽ chồng: mức thô, rồi các mức nét hơn còn sót lại, sau cùng là mức đang cần.
+   * Nhờ vậy lúc lùi ra xa, chỗ chưa tải xong vẫn hiện bằng ô nét cũ thay vì nhòe đi.
+   */
   getDrawableTiles() {
     const out = [];
-    for (let l = this.baseLevel; l >= this.currentLevel; l--) {
+    const order = [];
+    for (let l = this.baseLevel; l > this.currentLevel; l--) order.push(l);
+    for (let l = 0; l < this.currentLevel; l++) order.push(l);
+    order.push(this.currentLevel);
+    for (const l of order) {
       for (const entry of this.cache.values()) {
         if (entry.tile.level === l) {
           out.push(entry);
@@ -151,6 +160,7 @@ export class TileManager {
     return {
       currentLevel: this.currentLevel,
       cachedTiles: this.cache.size,
+      missingTiles: this.lastWanted.filter((t) => !this.cache.has(t.url)).length,
       peakCachedTiles: this.peakCachedTiles,
       gpuBytes: this.currentGpuBytes,
       peakGpuBytes: this.peakGpuBytes,

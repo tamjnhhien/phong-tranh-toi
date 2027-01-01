@@ -307,3 +307,8 @@ a:hover {
     font-size: 18px;
   }
 }
+
+/* Cảm ứng dùng một ngón để di đèn, nên không hứa chuyện kéo để xoay. */
+@media (pointer: coarse) {
+  .pt .chi-chuot { display: none; }
+}

@@ -345,7 +345,7 @@ try {
 
     // 3b. Máy cảm ứng (ngân sách 32 MB): đi khắp 11 điểm ở mức gần nhất để ép kích hoạt deleteTexture và không vượt 32 MB
     const tCtx = await browser.newContext({
-      viewport: { width: 820, height: 780 },
+      viewport: { width: 680, height: 780 },
       deviceScaleFactor: 2,
       hasTouch: true,
       isMobile: true,
@@ -382,6 +382,67 @@ try {
       `[3b] Cảm ứng 32 MB — đỉnh GPU=${(tFinal.peakGpuBytes / (1024 * 1024)).toFixed(2)} MB / 32 MB (${tFinal.peakCachedTiles} ô), đã gọi deleteTexture ${tFinal.deletedTextureCount} lần`,
     );
     await tCtx.close();
+
+    // 3c. Máy tính bảng cỡ iPad: bật đèn phòng thì không góc nào được mờ vì thiếu ô.
+    const pCtx = await browser.newContext({
+      viewport: { width: 820, height: 1180 },
+      deviceScaleFactor: 2,
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    const pPage = await pCtx.newPage();
+    await pPage.goto(url, { waitUntil: "networkidle" });
+    await pPage.tap("#nut-phong");
+    await pPage.waitForTimeout(1500);
+    const pSt = await pPage.evaluate(() => window.__PHONG_TRANH_TOI__.getStats());
+    assert.equal(pSt.missingTiles, 0, `Máy tính bảng thiếu ${pSt.missingTiles} ô, tranh bị mờ từng mảng`);
+    assert.ok(pSt.peakGpuBytes <= pSt.gpuBudget);
+    console.log(`[3c] Máy tính bảng: đủ ô, đỉnh GPU=${(pSt.peakGpuBytes / 1048576).toFixed(1)} MB / ${pSt.gpuBudget / 1048576} MB`);
+    await pCtx.close();
+  }
+
+  // 3d. Phóng sát: bước nhảy tại ranh giới ô không được lớn hơn hẳn các vạch điểm ảnh lân cận.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2, reducedMotion: "reduce" });
+    const page = await ctx.newPage();
+    await page.goto(url, { waitUntil: "networkidle" });
+    await page.click("#nut-phong");
+    for (let i = 0; i < 9; i++) await page.click("#nut-vao");
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(1500);
+    const { view: v } = await page.evaluate(() => window.__PHONG_TRANH_TOI__.getStats());
+    const { data, info } = await sharp(await page.locator("#tuong canvas").first().screenshot()).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const P = v.scale * 2;
+    let checked = 0;
+    for (const [axis, c, span] of [["x", v.x, v.w], ["y", v.y, v.h]]) {
+      const edge = 512 * Math.round(c / 512);
+      const at = ((edge - c) * v.scale + span / 2) * 2;
+      if (at < 20 * P || at > span * 2 - 20 * P) continue;
+      const other = axis === "x" ? info.height : info.width;
+      const jump = (i) => {
+        let sum = 0;
+        for (let j = 0; j < other; j++) {
+          const a = axis === "x" ? j * info.width + i : i * info.width + j;
+          sum += Math.abs(data[a * info.channels] - data[(a + (axis === "x" ? 1 : info.width)) * info.channels]);
+        }
+        return sum / other;
+      };
+      const peak = (k) => {
+        let m = 0;
+        for (let i = Math.floor(at + k * P - P / 2); i <= at + k * P + P / 2; i++) m = Math.max(m, jump(i));
+        return m;
+      };
+      const near = [];
+      for (let k = -16; k <= 16; k++) if (k) near.push(peak(k));
+      near.sort((a, b) => a - b);
+      const ratio = peak(0) / near[16];
+      assert.ok(ratio < 1.8, `Lộ đường nối ô theo trục ${axis}: gấp ${ratio.toFixed(2)} lần lân cận`);
+      console.log(`[3d] Ranh giới ô trục ${axis}: ${ratio.toFixed(2)} lần lân cận (dưới 1,8 là không thấy)`);
+      checked++;
+    }
+    assert.ok(checked > 0, "Phải có ít nhất một ranh giới ô trong khung để đo");
+    await ctx.close();
   }
 
   // ------------------------------------------------------------------

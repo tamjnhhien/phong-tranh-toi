@@ -79,6 +79,11 @@ test("build.mjs cắt đủ 65 ô IIIF khớp allTiles, sinh manifest.json và x
       "https://creativecommons.org/publicdomain/zero/1.0/",
     );
     assert.ok(manifest.requiredStatement, "manifest phải có requiredStatement");
+    const info = JSON.parse(fs.readFileSync(path.join(tileRoot, "info.json"), "utf8"));
+    const service = manifest.items[0].items[0].items[0].body.service[0];
+    for (const id of [manifest.id, manifest.items[0].id, info.id]) assert.match(id, /^https:\/\//);
+    assert.equal(service.id, info.id);
+    for (const s of info.sizes) assert.ok(actualTiles.includes(`full/${s.width},${s.height}/0/default.jpg`));
     const canvas = manifest.items?.[0];
     assert.equal(canvas.type, "Canvas");
     assert.equal(canvas.width, 3772);

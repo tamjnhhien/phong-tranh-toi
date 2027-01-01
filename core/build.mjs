@@ -13,6 +13,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 
 const TILE_SIZE = 512;
+// Chuẩn IIIF đòi id là địa chỉ http(s) đầy đủ. Giao diện không dùng các id này mà dùng đường dẫn tương đối.
+const SITE_URL = (process.env.SITE_URL || "https://tamjnhhien.github.io/phong-tranh-toi").replace(/\/+$/, "");
 
 function parseArgs(argv) {
   let dataDir = path.join(rootDir, "data");
@@ -33,7 +35,9 @@ function sha256File(filePath) {
 function buildManifest(artwork, levels) {
   const { width, height } = artwork.image.crop;
   const servicePath = `tranh/${artwork.id}`;
-  const canvasId = `canvas/${artwork.id}`;
+  const serviceId = `${SITE_URL}/${servicePath}`;
+  const canvasId = `${SITE_URL}/canvas/${artwork.id}`;
+  const coarse = levels.at(-1);
 
   const spotAnnotations = artwork.spots.map((s) => {
     const x = Math.max(0, Math.round(s.x - s.r));
@@ -67,7 +71,7 @@ function buildManifest(artwork, levels) {
 
   return {
     "@context": "http://iiif.io/api/presentation/3/context.json",
-    id: "manifest.json",
+    id: `${SITE_URL}/manifest.json`,
     type: "Manifest",
     label: {
       vi: [artwork.title],
@@ -137,14 +141,14 @@ function buildManifest(artwork, levels) {
                 motivation: "painting",
                 target: canvasId,
                 body: {
-                  id: `${servicePath}/full/${levels.at(-1).w},${levels.at(-1).h}/0/default.jpg`,
+                  id: `${serviceId}/full/${coarse.w},${coarse.h}/0/default.jpg`,
                   type: "Image",
                   format: "image/jpeg",
-                  width,
-                  height,
+                  width: coarse.w,
+                  height: coarse.h,
                   service: [
                     {
-                      id: servicePath,
+                      id: serviceId,
                       type: "ImageService3",
                       profile: "level0",
                       width,
@@ -210,10 +214,16 @@ async function main() {
   await sharp(imagePath)
     .extract({ left, top, width, height })
     .jpeg({ quality: 82 })
-    .tile({ size: TILE_SIZE, layout: "iiif3", id: "./tranh" })
+    .tile({ size: TILE_SIZE, layout: "iiif3", id: `${SITE_URL}/tranh` })
     .toFile(tileDest);
 
   const levels = pyramid({ w: width, h: height }, TILE_SIZE);
+  // level 0 không tự co ảnh, nên phải khai sẵn cỡ trọn bức nào có file.
+  const infoPath = path.join(tileDest, "info.json");
+  const info = JSON.parse(fs.readFileSync(infoPath, "utf8"));
+  info.sizes = [{ width: levels.at(-1).w, height: levels.at(-1).h }];
+  fs.writeFileSync(infoPath, JSON.stringify(info, null, 2) + "\n", "utf8");
+
   const manifest = buildManifest(artwork, levels);
   fs.writeFileSync(
     path.join(outDir, "manifest.json"),

@@ -249,8 +249,13 @@ a:hover {
     grid-template-columns: repeat(4, 1fr);
   }
 
+  .pt .nut > button {
+    order: 1;
+  }
+
   .pt .co {
-    grid-column: auto / span 4;
+    grid-column: 1 / -1;
+    order: 2;
   }
 }
 
@@ -287,6 +292,11 @@ a:hover {
   .pt .nut {
     order: 2;
     grid-template-columns: 1fr 1fr;
+  }
+
+  .pt .nut > button,
+  .pt .co {
+    order: 0;
   }
 
   .pt .co {
